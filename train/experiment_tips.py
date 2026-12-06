@@ -20,6 +20,7 @@ Each epoch:
 Every --eval-every epochs the model is scored END TO END on the validation
 photos (YOLO crops, lilycascade/end_to_end.py), with the best peak threshold
 per tip type. The epoch with the best macro F1 is saved as best.pt.
+Training stops early if --patience epochs pass without a new best.
 
 Note: validation photos pick the epoch and the thresholds, so validation
 scores are optimistic. Use evaluate/compare_models.py --split test for the
@@ -75,6 +76,8 @@ def options():
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--epochs", type=int, default=120)
     p.add_argument("--eval-every", type=int, default=5)
+    p.add_argument("--patience", type=int, default=60,
+                   help="stop after this many epochs without a new best (0 = never stop early)")
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     p.add_argument("--workers", type=int, default=0, help="DataLoader worker processes")
@@ -248,6 +251,17 @@ def main():
                  if a.schedule == "cosine" else None)
     min_distance = S.MIN_PEAK_DISTANCE * a.crop_size / 256
     history, best = [], {"macro_f1": -1}
+    try:
+        train_loop(a, model, optimiser, scheduler, loader, device, val, val_crops,
+                   min_distance, history, best, folder)
+    except KeyboardInterrupt:
+        print("Interrupted: best.pt holds the best epoch so far.", flush=True)
+    (folder / "best.json").write_text(json.dumps(best, indent=2))
+    print("best", json.dumps(best))
+
+
+def train_loop(a, model, optimiser, scheduler, loader, device, val, val_crops,
+               min_distance, history, best, folder):
     for epoch in range(1, a.epochs + 1):
         tick = time.time()
         model.train()
@@ -272,7 +286,7 @@ def main():
             row.update(thresholds=thresholds, macro_f1=E.macro_f1(result),
                        **{n: {k: result[n][k] for k in ("precision", "recall", "f1")} for n in S.TIP_CHANNELS})
             if row["macro_f1"] > best["macro_f1"]:
-                best = row
+                best.clear(); best.update(row)
                 torch.save({"schema_version": 2, "architecture": "TipUNet",
                             "target_channels": list(S.TIP_CHANNELS), "width": a.width,
                             "model_state": {k: v.detach().cpu() for k, v in model.state_dict().items()}, "epoch": epoch,
@@ -285,8 +299,9 @@ def main():
                   f"[{row['seconds']}s/epoch]", flush=True)
         history.append(row)
         (folder / "history.json").write_text(json.dumps(history, indent=1))
-    (folder / "best.json").write_text(json.dumps(best, indent=2))
-    print("best", json.dumps(best))
+        if a.patience and epoch - best.get("epoch", 0) >= a.patience:
+            print(f"Early stop: no new best for {a.patience} epochs.", flush=True)
+            break
 
 
 if __name__ == "__main__":

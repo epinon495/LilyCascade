@@ -14,7 +14,7 @@ run() {   # run <name> <flags...>
   if [ -d "runs/experiments/$name" ]; then echo "skip $name (already exists)"; return; fi
   echo "=== $name: $* ($(date +%H:%M))"
   python train/experiment_tips.py --name "$name" --epochs $EPOCHS "$@" \
-    2>&1 | tee "runs/experiments/logs/$name.log" | grep -E "^epoch|^best|Error"
+    2>&1 | tee "runs/experiments/logs/$name.log" | grep -E "^epoch|^best|Early|Error"
 }
 mkdir -p runs/experiments/logs
 
