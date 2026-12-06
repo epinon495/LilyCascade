@@ -8,3 +8,7 @@ numpy
 pillow
 matplotlib
 scikit-learn    # evaluate/cluster_crop_failures.py
+onnx            # pi/export_tip_model.py: tip network -> ONNX for the Pi
+onnxscript
+onnxruntime
+# pnnx          # only for `pi/export_tip_model.py --ncnn`

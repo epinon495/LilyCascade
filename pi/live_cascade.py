@@ -227,7 +227,8 @@ def arguments():
     parser.add_argument("--lily-model", type=Path, default=ROOT / "models/lily.pt",
                         help="Stage-1 YOLO weights (.pt) or exported *_ncnn_model folder")
     parser.add_argument("--tip-model", type=Path, default=ROOT / "models/tips.pt",
-                        help="Stage-2 two-channel TipUNet weights")
+                        help="Stage-2 tip network: tips.pt (PyTorch), tips_w16_256.onnx (ONNX Runtime) "
+                             "or tips_w16_256.ncnn.param (NCNN). Make the last two with export_tip_model.py")
     parser.add_argument("--lily-confidence", type=float, default=.60)
     parser.add_argument("--anther-threshold", type=float, default=.70)
     parser.add_argument("--stigma-threshold", type=float, default=.60)
@@ -235,6 +236,14 @@ def arguments():
     parser.add_argument("--crop-margin", type=float, default=.10)
     parser.add_argument("--threads", type=int, default=3)
     parser.add_argument("--max-flowers", type=int, default=3, help="Per-frame heatmap limit; 0 processes all")
+    parser.add_argument("--tip-every", type=int, default=1,
+                        help="Run the tip network on every Nth frame only (YOLO still runs on all)")
+    parser.add_argument("--tip-background", action="store_true",
+                        help="Run the tip network in its own thread so YOLO never waits for it")
+    parser.add_argument("--tip-input-size", type=int, default=256,
+                        help="Shrink crops to this size before the tip network (ONNX/NCNN only)")
+    parser.add_argument("--tip-threads", type=int, default=None,
+                        help="CPU threads for the tip network (default: --threads)")
     parser.add_argument("--max-frames", type=int, default=0, help="0 runs until Ctrl+C")
     parser.add_argument("--output", type=Path, default=None)
     return parser.parse_args()
@@ -246,6 +255,8 @@ def main(args=None):
         raise ValueError("Confidence/peak thresholds must be in (0, 1]")
     if min(args.width, args.height, args.threads) < 1 or args.camera_fps <= 0:
         raise ValueError("Dimensions, threads and camera FPS must be positive")
+    if args.tip_every < 1 or not 32 <= args.tip_input_size <= 256 or (args.tip_threads or 1) < 1:
+        raise ValueError("--tip-every and --tip-threads must be >= 1, --tip-input-size 32-256")
     if args.max_flowers < 0 or args.max_frames < 0 or args.crop_margin < 0:
         raise ValueError("Limits and margin must be nonnegative")
     cv2.setNumThreads(1)
@@ -255,7 +266,9 @@ def main(args=None):
         print("Loading cascade models...", flush=True)
         cascade = Cascade(args.lily_model, args.tip_model, args.lily_confidence,
                           args.anther_threshold, args.stigma_threshold, args.image_size,
-                          args.crop_margin, args.max_flowers, args.threads)
+                          args.crop_margin, args.max_flowers, args.threads,
+                          tip_every=args.tip_every, tip_background=args.tip_background,
+                          tip_input_size=args.tip_input_size, tip_threads=args.tip_threads)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     folder = args.output or ROOT / "sessions" / stamp
     folder.mkdir(parents=True, exist_ok=False)
@@ -332,6 +345,8 @@ def main(args=None):
         try:
             if source:
                 source.close()
+            if cascade:
+                cascade.close()
         finally:
             server.shutdown()
             server.server_close()
