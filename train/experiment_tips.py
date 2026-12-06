@@ -64,9 +64,10 @@ def options():
     p.add_argument("--extra-train", nargs="*", default=[], help="folders with images/ labels/ annotations/")
     p.add_argument("--repeats", type=int, default=2, help="crops per box per epoch")
     # augmentation
-    p.add_argument("--augment", choices=("none", "basic", "strong"), default="basic",
+    p.add_argument("--augment", choices=("none", "basic", "strong", "camera"), default="basic",
                    help="basic = flips, 90-degree turns, brightness/contrast (as before); "
-                        "strong = basic + colour shift, blur, noise")
+                        "strong = basic + colour shift, blur, noise; "
+                        "camera = strong + Arducam look (low resolution, blue shadow cast, motion blur)")
     # model / optimiser
     p.add_argument("--width", type=int, default=16)
     p.add_argument("--lr", type=float, default=1e-3)
@@ -184,7 +185,9 @@ class OnlineCrops(Dataset):
         x = torch.from_numpy(canvas.transpose(2, 0, 1).astype(np.float32) / 255.0)
         y = torch.from_numpy(target)
         if a.augment != "none":
-            x, y = augment(x, y, strong=a.augment == "strong")
+            x, y = augment(x, y, strong=a.augment in ("strong", "camera"))
+            if a.augment == "camera":
+                x = arducam_look(x)
         return x, y
 
 
@@ -207,6 +210,32 @@ def augment(x, y, strong):
         if random.random() < 0.3:                                             # sensor noise
             x = x + torch.randn_like(x) * random.uniform(0.0, 0.03)
     return x.clamp(0, 1), y.contiguous()
+
+
+def arducam_look(x):
+    """Make an iPhone crop look more like a Pi camera (OV5647) frame.
+
+    Live Pi frames are 1296 x 972, soft, often motion-blurred, with a blue /
+    purple cast in the shadows. Each effect is applied at random.
+    """
+    img = x.permute(1, 2, 0).numpy()
+    size = img.shape[0]
+    if random.random() < 0.7:     # lower resolution: shrink, then blow back up
+        small = max(48, int(size * random.uniform(0.3, 0.7)))
+        img = cv2.resize(cv2.resize(img, (small, small), interpolation=cv2.INTER_AREA),
+                         (size, size), interpolation=cv2.INTER_LINEAR)
+    if random.random() < 0.3:     # hand-held motion blur along a random direction
+        k = random.choice((5, 7, 9))
+        kernel = np.zeros((k, k), np.float32)
+        kernel[k // 2] = 1.0 / k
+        rot = cv2.getRotationMatrix2D((k / 2 - 0.5, k / 2 - 0.5), random.uniform(0, 180), 1)
+        kernel = cv2.warpAffine(kernel, rot, (k, k))
+        img = cv2.filter2D(img, -1, kernel / max(kernel.sum(), 1e-6))
+    if random.random() < 0.6:     # blue/purple tint, strongest in dark areas
+        shadow = 1 - img.mean(axis=2, keepdims=True)
+        tint = np.array([random.uniform(0, 0.08), 0, random.uniform(0.05, 0.25)], np.float32)
+        img = img + shadow * tint
+    return torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1))).clamp(0, 1)
 
 
 # --------------------------------------------------------------------------
