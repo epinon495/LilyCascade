@@ -6,4 +6,6 @@ pillow>=10
 torch>=2.6
 torchvision>=0.21
 ultralytics==8.4.186
+onnxruntime>=1.20   # fast tip network (tips_w16_256.onnx)
+ncnn                # NCNN backend for YOLO (lily_ncnn_model) and the optional NCNN tip model
 # Picamera2/libcamera come from apt, NOT pip.

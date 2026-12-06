@@ -11,6 +11,10 @@ and weights are not in git).
 | `live_cascade.py` | Camera capture, the web preview page, saving sessions. Start here. |
 | `cascade_runtime.py` | The ML: YOLO boxes, then one batched TipUNet call for the lilies, then peaks back to frame pixels. |
 | `export_models.py` | Run on the Mac. Copies the chosen weights into `pi/models/` with checksums. |
+| `export_tip_model.py` | Run on the Mac. Converts the tip network to ONNX (and optionally NCNN / int8) and checks it gives the same tips as PyTorch. |
+| `fast_tips.py` | Runs the ONNX / NCNN tip network, and decides when it runs (every frame, every Nth frame, or in a background thread). |
+| `benchmark_tips.py` | Run on the Pi. Times the tip network alone (PyTorch vs ONNX vs NCNN) and re-checks its accuracy on the Pi. |
+| `time_cascade.py` | Run on the Pi. Times the whole cascade on one photo for each speed setting. |
 | `monitor_pi.py` | Temperature, fan, throttling and timing monitor (run in a second SSH window). |
 
 ## 1. On the Mac: package the weights
@@ -85,12 +89,58 @@ processed frame in `observations.jsonl` (boxes, `anther_tips`, `stigma_tips`,
 `detection_ms`, `tip_model_ms`) and `latest_preview.jpg`. Those logs are what
 the CTRL.03 / CTRL.04 trials are counted from.
 
-## Speed and limits
+## Making it faster (Pi timing test)
 
-Measured earlier: about 15 FPS with YOLO only, 4 to 6 FPS when the tip network
-runs. `tip_model_ms` in the log shows how much of each frame the U-Net takes.
-The camera thread keeps only the newest frame, so a slow frame never builds a
-queue; the preview always shows the exact frame its boxes came from.
+Before: about 15 FPS with YOLO only, 4 to 6 FPS once the tip network runs.
+The tip network does about 2.7 billion multiply-adds per lily crop, so on the
+Pi's CPU it costs more than YOLO. Four things can be combined:
+
+| Option | Flag | Accuracy cost |
+|---|---|---|
+| ONNX Runtime instead of PyTorch | `--tip-model models/tips_w16_256.onnx` | none (identical tips on all 47 val crops) |
+| NCNN instead of PyTorch | `--tip-model models/tips_w16_256.ncnn.param` | none on the val crops |
+| Tips on every Nth frame only | `--tip-every 3` | tips can be up to N-1 frames old |
+| Tips in a background thread | `--tip-background --threads 2 --tip-threads 2` | tips are ~1 tip-run old; YOLO keeps its own pace |
+| Smaller crops into the network | `--tip-input-size 192` | anther recall 0.60 -> 0.47 on val; stigma unchanged |
+| Fewer lilies per frame | `--max-flowers 1` | only the most confident lily gets tips |
+
+Which backend is fastest depends on the Pi's ARM CPU, so measure it:
+
+**On the Mac** (once, after `pip install -r requirements.txt`):
+
+```sh
+cd ~/SeniorDesign/LilyCascade
+python pi/export_models.py --ncnn          # lily.pt, tips.pt, lily_ncnn_model/
+python pi/export_tip_model.py --int8       # tips_w16_256.onnx (+ int8), val_crops_sample.npz
+rsync -av pi/models/ YOUR_USER@YOUR_PI:~/LilyCascade/pi/models/
+```
+
+`export_tip_model.py` stops with an error if the ONNX model's tips differ from
+PyTorch's. It also prints the accuracy at 256/224/192/160/128 px inputs.
+
+**On the Pi** (`cd ~/LilyCascade && git pull && cd pi && source .venv/bin/activate`,
+then `pip install -r requirements.txt` once for onnxruntime):
+
+```sh
+# 1. Tip network alone: accuracy on the Pi + ms per crop for each backend (~4 min)
+python benchmark_tips.py
+
+# 2. Whole cascade on a lily photo, every speed setting (~4 min)
+python time_cascade.py --image sessions/<some session>/snapshot_<...>_raw.jpg
+
+# 3. Live, with the setting that won (example)
+python live_cascade.py --lily-model models/lily_ncnn_model \
+    --tip-model models/tips_w16_256.onnx --tip-background --threads 2 --tip-threads 2
+```
+
+Run `python monitor_pi.py` in a second SSH window during step 3 to watch the
+temperature (the Pi 5 slows itself down near 85 C) and the per-frame timings.
+Both scripts save JSON in `sessions/`; send those files back for the report.
+
+Every frame's log line has `detection_ms`, `tip_model_ms` (the run whose tips
+are shown), `tip_backend` and `tip_age_frames` (0 = tips from this frame).
+
+## Limits
 
 There is no tracking between frames, no merging of the same tip seen from two
 overlapping lily boxes, no distance estimate and no autopilot link. Heatmap
