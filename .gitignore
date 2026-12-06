@@ -1,0 +1,23 @@
+# Photos, datasets and training outputs stay on your Mac, never in git.
+# (CVAT label XML files in datasets/annotations/ are small and are kept.)
+datasets/*
+!datasets/annotations/
+/runs
+/models
+pi/models/
+pi/sessions/
+*.pt
+*.pth
+*.onnx
+*_ncnn_model/
+*.jpg
+*.jpeg
+*.png
+*.npy
+
+# Python and editor clutter
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+.idea/

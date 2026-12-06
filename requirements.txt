@@ -1,6 +1,10 @@
+# Mac training / evaluation environment (Python 3.14 venv in .venv/).
+# The Pi has its own list in pi/requirements.txt.
 torch==2.14.1
 torchvision==0.29.1
 ultralytics==8.4.186
 PyYAML==6.0.3
-matplotlib
 numpy
+pillow
+matplotlib
+scikit-learn    # evaluate/cluster_crop_failures.py

@@ -1,0 +1,31 @@
+{
+  "dataset": "../../datasets/tip_crops_v2",
+  "run_dir": "../../runs/tips_w16_256_calibrated_v1",
+  "width": 16,
+  "epochs": 300,
+  "patience": 35,
+  "batch_size": 4,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "foreground_weights": [
+    100.0,
+    100.0
+  ],
+  "augment": true,
+  "selection_threshold": 0.5,
+  "threshold_sweep": [
+    0.3,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9
+  ],
+  "min_peak_distance": 4,
+  "match_radius": 6,
+  "seed": 42,
+  "device": "auto",
+  "cpu_threads": 3,
+  "max_preview_images": 24,
+  "checkpoint_selection": "threshold_sweep"
+}
