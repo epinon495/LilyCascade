@@ -155,3 +155,29 @@ def tune_thresholds(photos, crops, min_distance=S.MIN_PEAK_DISTANCE, grid=THRESH
 def macro_f1(result, channels=S.TIP_CHANNELS):
     values = [result[name]["f1"] or 0 for name in channels]
     return float(np.mean(values))
+
+
+def box_iou(a, b):
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def stage1_stats(photos, iou=0.5):
+    """Lily detection: a labelled lily is found if a YOLO box overlaps it with IoU >= 0.5."""
+    found = extra = labelled = missed_photos = 0
+    for photo in photos:
+        unused = list(range(len(photo.yolo_boxes)))
+        for box in photo.labelled_boxes:
+            best = max(unused, key=lambda i: box_iou(box, photo.yolo_boxes[i]), default=None)
+            if best is not None and box_iou(box, photo.yolo_boxes[best]) >= iou:
+                found += 1
+                unused.remove(best)
+        extra += len(unused)
+        labelled += len(photo.labelled_boxes)
+        missed_photos += bool(photo.labelled_boxes) and not photo.yolo_boxes
+    return {"labelled": labelled, "found": found, "extra": extra, "photos_missed": missed_photos,
+            "recall": found / labelled if labelled else 0.0,
+            "precision": found / (found + extra) if found + extra else 0.0}

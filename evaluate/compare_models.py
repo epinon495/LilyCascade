@@ -63,17 +63,17 @@ def load_any(path):
     return probabilities, channels, size, thresholds, ckpt
 
 
-def photo_set(split, lily_weights):
+def photo_set(split, lily_weights, conf=S.LILY_CONFIDENCE):
     data = ROOT / "datasets"
     if split == "val":
         return E.load_photo_set(data / "lily_v1/images/val", data / "lily_v1/labels/val",
-                                [data / "annotations/tips_final/validation.xml"], lily_weights)
+                                [data / "annotations/tips_final/validation.xml"], lily_weights, conf)
     test = data / "test_holdout"
     xmls = sorted((test / "annotations").glob("*.xml"))
     if not xmls:
         raise SystemExit("No test labels yet: export CVAT XML to datasets/test_holdout/annotations/ "
                          "and lily boxes (YOLO txt) to datasets/test_holdout/labels/.")
-    return E.load_photo_set(test / "images", test / "labels", xmls, lily_weights)
+    return E.load_photo_set(test / "images", test / "labels", xmls, lily_weights, conf)
 
 
 def fmt(r):
@@ -89,6 +89,7 @@ def main():
     p.add_argument("--only", action="store_true", help="score only --models, not the defaults")
     p.add_argument("--lily-weights", type=Path, default=S.LILY_WEIGHTS)
     p.add_argument("--crop-mode", choices=("yolo", "labelled"), default="yolo")
+    p.add_argument("--lily-conf", type=float, default=S.LILY_CONFIDENCE, help="stage-1 confidence cut-off")
     args = p.parse_args()
     torch.set_num_threads(4)
 
@@ -96,8 +97,12 @@ def main():
     for path in args.models or []:
         models.append((path.parent.name, path, None, ""))
 
-    val = photo_set("val", args.lily_weights)
-    target = val if args.split == "val" else photo_set("test", args.lily_weights)
+    val = photo_set("val", args.lily_weights, args.lily_conf)
+    target = val if args.split == "val" else photo_set("test", args.lily_weights, args.lily_conf)
+    lily = E.stage1_stats(target)
+    print(f"Stage 1 at conf {args.lily_conf}: {lily['found']}/{lily['labelled']} labelled lilies found "
+          f"(recall {lily['recall']:.2f}), {lily['extra']} extra boxes (precision {lily['precision']:.2f}), "
+          f"{lily['photos_missed']} photos with a lily but no box", flush=True)
     rows = []
     for name, path, deployed, about in models:
         fn, channels, size, saved_thresholds, ckpt = load_any(path)
@@ -118,9 +123,11 @@ def main():
 
     out = ROOT / "runs" / "comparisons"
     out.mkdir(parents=True, exist_ok=True)
-    stem = f"{args.split}_{args.crop_mode}_{datetime.now():%Y%m%d_%H%M%S}"
-    (out / f"{stem}.json").write_text(json.dumps(rows, indent=2))
-    lines = [f"# Tip models on {args.split} photos ({len(target)} photos, {args.crop_mode} crops)", "",
+    stem = f"{args.split}_{args.crop_mode}_conf{args.lily_conf}_{datetime.now():%Y%m%d_%H%M%S}"
+    (out / f"{stem}.json").write_text(json.dumps({"stage1": lily, "lily_conf": args.lily_conf, "rows": rows}, indent=2))
+    lines = [f"# Tip models on {args.split} photos ({len(target)} photos, {args.crop_mode} crops, lily conf {args.lily_conf})", "",
+             f"Stage 1: {lily['found']}/{lily['labelled']} lilies found (recall {lily['recall']:.2f}), "
+             f"{lily['extra']} extra boxes (precision {lily['precision']:.2f}).", "",
              "| Model | Thresholds | Anther P | Anther R | Anther F1 | Stigma P | Stigma R | Stigma F1 |",
              "|---|---|---|---|---|---|---|---|"]
     for r in rows:
