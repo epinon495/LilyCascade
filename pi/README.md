@@ -36,7 +36,7 @@ git clone https://github.com/epinon495/LilyCascade.git ~/LilyCascade
 # afterwards just: cd ~/LilyCascade && git pull
 
 # from the Mac:
-rsync -av pi/models/ uabee@dronepi.local:~/LilyCascade/pi/models/
+rsync -av pi/models/ YOUR_USER@YOUR_PI:~/LilyCascade/pi/models/
 ```
 
 ## 3. Install (on the Pi, once)
@@ -59,7 +59,7 @@ Picamera2 is never installed from pip.
 Open an SSH connection that forwards the preview page to your Mac:
 
 ```sh
-ssh -L 127.0.0.1:8000:127.0.0.1:8000 uabee@dronepi.local
+ssh -L 127.0.0.1:8000:127.0.0.1:8000 YOUR_USER@YOUR_PI
 cd ~/LilyCascade/pi && source .venv/bin/activate
 python live_cascade.py --camera-only     # 1st time: check focus/colour, Ctrl+C to stop
 python live_cascade.py                   # full cascade

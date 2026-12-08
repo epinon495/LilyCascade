@@ -6,6 +6,8 @@ datasets/*
 /models
 pi/models/
 pi/sessions/
+pi/sessions_from_pi/
+train/runs/
 *.pt
 *.pth
 *.onnx
