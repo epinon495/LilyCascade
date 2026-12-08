@@ -14,7 +14,7 @@ run() {
 }
 mkdir -p runs/experiments/logs
 
-run e08_camera     $BEST --augment camera     # + generic camera effects (res, motion blur)
+run e08_camera     $BEST --augment camera     # + camera effects (low res, motion blur, blue shadow tint)
 run e09_sigma4     $BEST --sigma 4            # does a wider Gaussian keep helping?
 run e05_seed1      $BEST --seed 1             # same as e05, new seed -> run-to-run noise
 run e05_seed2      $BEST --seed 2
