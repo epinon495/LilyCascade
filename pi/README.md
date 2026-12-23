@@ -92,6 +92,14 @@ the CTRL.03 / CTRL.04 trials are counted from.
 ## Making it faster (Pi timing test)
 
 Before: about 15 FPS with YOLO only, 4 to 6 FPS once the tip network runs.
+After: **10.4 FPS live with a lily in view**, up from 4.8 (2026-12-06, camera
+capped at 15 FPS), using these settings:
+
+```sh
+python live_cascade.py --lily-model models/lily_ncnn_model \
+    --tip-model models/tips_w16_256_int8.onnx --tip-every 3
+```
+
 The tip network does about 2.7 billion multiply-adds per lily crop, so on the
 Pi's CPU it costs more than YOLO. Four things can be combined:
 

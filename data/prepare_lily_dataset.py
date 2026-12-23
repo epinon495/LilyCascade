@@ -2,8 +2,12 @@
 
 The Project 1 dataset had three classes (lily, anther, stigma boxes). Stage 1
 only needs lilies, so this copies the photos and drops classes 1 and 2.
-SOURCE points at the Project 1 archive on your Mac; edit it if that moved.
+
+    python data/prepare_lily_dataset.py path/to/project1_dataset
+
+The folder must hold data.yaml, images/{train,val} and labels/{train,val}.
 """
+import argparse
 from pathlib import Path
 import shutil
 
@@ -14,14 +18,20 @@ import yaml
 # This script lives inside LilyCascade/data/.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# Read the original three-class dataset from the archive.
-SOURCE = Path(
-    "/Users/evpinon/FIT Fall '26/"
-    "MTH 4224 - Intro to Machine Learning/Project1/"
-    "lily_project_archive/datasets/v2_original_boxes"
+# Read the original three-class dataset from the folder given on the command line.
+parser = argparse.ArgumentParser(
+    description="Copy the lily boxes of a three-class YOLO dataset to datasets/lily_v1."
 )
+parser.add_argument(
+    "source", type=Path,
+    help="dataset folder with data.yaml, images/{train,val} and labels/{train,val}",
+)
+SOURCE = parser.parse_args().source.expanduser().resolve()
 
-# Write a new dataset inside this PyCharm project.
+if not (SOURCE / "data.yaml").is_file():
+    parser.error(f"No data.yaml found in {SOURCE}")
+
+# Write a new dataset inside this project.
 DESTINATION = PROJECT_ROOT / "datasets" / "lily_v1"
 
 if DESTINATION.exists():

@@ -4,6 +4,12 @@ Computer vision for the UA-Bee pollinator drone: find lilies, then find the
 anther and stigma tips on each lily, fast enough to run on a Raspberry Pi 5
 with an Arducam.
 
+![Left: a photo with a box around one lily. Right: that lily up close with its anther and stigma tips marked.](docs/images/cascade_example.jpg)
+
+*Output of the default models on a validation photo. Left: stage 1 boxes a lily
+(the preview draws only the most confident one). Right: stage 2 marks anther
+tips (yellow) and the stigma tip (blue).*
+
 ```
 camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each lily to 256x256
                                                           │
@@ -12,6 +18,44 @@ camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each
 ```
 
 **New here? Read [docs/GUIDE.md](docs/GUIDE.md)**, a plain-English tour of every part.
+
+## Results
+
+| What | Result | Data | Source |
+|---|---|---|---|
+| Lily detection (stage 1) | precision 0.84, recall 0.51 (27 of 53 lilies found, 5 extra boxes) | held-out test | `evaluate/compare_models.py --split test`, 2026-12-07 |
+| Tip detection, default model (`tips_w16_256_calibrated_v1`) | anther P 0.58 / R 0.47 / F1 0.52; stigma P 0.60 / R 0.51 / F1 0.55 | held-out test, full cascade | same run |
+| Tip detection, sweep winner (`e05_sigma3`, not yet the default) | anther P 0.67 / R 0.54 / F1 0.60; stigma P 0.90 / R 0.51 / F1 0.65 | held-out test, full cascade | same run |
+| Tip detection, default model | anther P 0.74 / R 0.51 / F1 0.60; stigma P 0.90 / R 0.59 / F1 0.71 | validation, full cascade | `evaluate/evaluate_cascade.py`, 2026-12-06 |
+| Frame rate on the Pi 5 | **10.4 FPS** with a lily in view, up from 4.8 before the speed-up | live camera, 1296 x 972, capped at 15 FPS | `pi/live_cascade.py`, 2026-12-06; settings in [pi/README.md](pi/README.md#making-it-faster-pi-timing-test) |
+
+- **Held-out test:** 24 photos from scenes never used for training or tuning
+  (53 lilies, 105 anther tips, 35 stigma tips). **Validation:** 21 photos, also
+  used to choose epochs and thresholds, so those scores are optimistic.
+- **Full cascade** means stage 2 runs on stage 1's boxes, at lily confidence
+  0.60, so a missed lily costs all of its tips. A lily counts as found at
+  IoU >= 0.5; a tip counts as found within 6 px of its label at crop scale.
+- **Main weakness:** stage 1 misses lilies in new scenes, which limits the whole
+  cascade. With hand-drawn lily boxes instead, `e05_sigma3` reaches F1 0.68 on
+  anthers and 0.74 on stigmas (`--crop-mode labelled`, same test photos).
+- **Frame rate** was measured with the default tip model in int8 ONNX, run on
+  every 3rd frame, and stage 1 in NCNN on every frame. `e05_sigma3` has the same
+  network size but has not been timed on the Pi.
+- The scripts write these scores to `runs/`, which is not in git.
+- `e05_sigma3` is one training run (seed 42). The mean F1 over three seeds is
+  0.59 on anthers and 0.60 on stigmas.
+
+## Who did what
+
+- **Everett Pinon** chose the two-stage design, curated and hand-labeled the
+  images in CVAT, trained and tuned the YOLO models, directed the experiments
+  and deployed the system to the Pi.
+- **A teammate** did the early model research and trade studies and took about
+  450 flower photos.
+- **AI coding agents** wrote much of the code under Everett's direction. Codex
+  wrote the original training, evaluation and Pi scripts. Claude reorganized the
+  code and wrote the experiment sweep, shared scoring, clustering, Pi speed-up
+  and docs.
 
 ## Folders
 
@@ -26,20 +70,29 @@ camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each
 | `datasets/annotations/` | CVAT label XML files (tracked). Photos and crops are **not** in git. |
 | `runs/` | Training and evaluation outputs (not in git). |
 
-## Current best models (set in `lilycascade/settings.py`)
+## Default models (set in `lilycascade/settings.py`)
 
 | Stage | Run folder | Settings |
 |---|---|---|
 | 1. Lily detector | `runs/lily_n416_baseline` | YOLO26n, input 416, confidence 0.60 |
 | 2. Tip network | `runs/tips_w16_256_calibrated_v1` | TipUNet width 16, epoch 242, anther 0.70, stigma 0.60 |
 
-Validation (21 photos, YOLO crops, `python evaluate/evaluate_cascade.py`):
-anther precision 74.4% / recall 50.6%, stigma precision 89.7% / recall 59.1%.
+## Try it
 
-## Common commands (run from this folder)
+The tests need no photos or weights, so they run from a fresh clone:
 
 ```sh
-source .venv/bin/activate
+git clone https://github.com/epinon495/LilyCascade.git
+cd LilyCascade
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m unittest discover -s tests
+```
+
+The commands below also need the photos and trained weights, which are not in
+git (see [Data and weights](#data-and-weights)):
+
+```sh
 python evaluate/evaluate_cascade.py          # score the full cascade
 python evaluate/preview_cascade.py           # draw predictions on one photo
 python train/train_tips.py --config train/configs/tips_w16.json --run-dir runs/my_new_run
@@ -66,15 +119,20 @@ Run order for the sweep (from this folder, with `.venv` active):
 ```sh
 bash train/run_sweep.sh                         # round 1: e01-e07
 bash train/run_sweep2.sh                        # round 2: e08, e09, seed repeats
-python evaluate/compare_models.py --split test  # final numbers on the test photos
-python evaluate/cluster_crop_failures.py        # clustering analysis
+# final numbers on the test photos
+python evaluate/compare_models.py --split test --models runs/experiments/e05_*/best.pt
+# clustering analysis
+python evaluate/cluster_crop_failures.py --dataset datasets/tip_crops_v2 \
+    --run runs/tips_w16_256_calibrated_v1 --out runs/crop_clusters_v1
 ```
 
 Note: `lilycascade/settings.py` still points the cascade and the Pi at the
 pre-Project-2 tip model (`tips_w16_256_calibrated_v1`). The sweep winner
 lives in `runs/experiments/e05_sigma3/`.
 
-**Data and weights.** Photos, crops, the test set and all trained weights
+## Data and weights
+
+Photos, crops, the test set and all trained weights
 (`.pt`, `.onnx`, NCNN files) are kept out of git by `.gitignore`; only the CVAT
 label XML files in `datasets/annotations/` are tracked. They are available on
 request.

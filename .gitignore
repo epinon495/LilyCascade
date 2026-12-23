@@ -16,6 +16,8 @@ train/runs/
 *.jpeg
 *.png
 *.npy
+# README images are the exception.
+!docs/images/*
 
 # Python and editor clutter
 .venv/
