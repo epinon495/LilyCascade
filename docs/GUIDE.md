@@ -1,7 +1,7 @@
 # A plain-English guide to the LilyCascade code
 
-This guide explains what every part of the project does and why, without
-assuming you wrote it. Read sections 1 and 2 first; the rest is reference.
+This guide explains what every part of the project does and why. It is written
+for anyone new to the code. Read sections 1 and 2 first; the rest is reference.
 
 ---
 
@@ -126,7 +126,7 @@ Run once, in order. Each step writes a *new* folder and refuses to overwrite.
 
 | Step | Script | Input | Output |
 |---|---|---|---|
-| 1 | `prepare_lily_dataset.py` | Project 1 dataset (lily/anther/stigma boxes) | `datasets/lily_v1/` photos + lily-only YOLO labels (train/val split) |
+| 1 | `prepare_lily_dataset.py <dataset folder>` | Project 1 dataset (lily/anther/stigma boxes) | `datasets/lily_v1/` photos + lily-only YOLO labels (train/val split) |
 | 2 | `build_anther_crops.py` | `lily_v1` + `annotations/anther_endpoints/*.xml` | `datasets/anther_crops_v1/`: 256 px crops, anther heatmaps, `manifest.json`, `review.html` |
 | 3 | `add_stigma_points.py` | `anther_crops_v1` + `annotations/tips_final/*.xml` | `datasets/tip_crops_v2/`: same crops, 2-channel heatmaps (116 train / 47 val crops) |
 | – | `count_annotations.py` | all CVAT XML | prints photo and point counts |
@@ -199,51 +199,16 @@ view through an SSH tunnel, and logs every result to `sessions/<time>/`.
 
 ---
 
-## 8. What changed in this cleanup
+## 8. Project history
 
-| Before (`scripts/…`) | Now | Why |
-|---|---|---|
-| `two_channel_heatmap/heatmap_two_channel.py` | `lilycascade/tip_model.py` + `training.py` | Shared by training, evaluation and the Pi |
-| `two_channel_heatmap/train_tips.py` and `tips_selection_update/train_tips.py` | `train/train_tips.py` | Two near-copies; kept the newer one (threshold-sweep selection, which produced the current model). Reformatted one statement per line, same behaviour. |
-| `tips_selection_update/config_w*.json`, `two_channel_heatmap/train_config.json` | `train/configs/tips_w16.json`, `tips_w8.json` | |
-| `two_channel_heatmap/build_tip_dataset.py` | `data/add_stigma_points.py` | |
-| `build_heatmap_dataset.py` | `data/build_anther_crops.py` | |
-| `evaluate_two_channel.py` + helpers from `validate_cascade.py` | `evaluate/evaluate_cascade.py` + `lilycascade/crops.py`, `scoring.py` | Reproduces the 2026-12-06 validation numbers exactly |
-| `preview_two_channel.py` | `evaluate/preview_cascade.py` | Can now take any photo, all lilies |
-| `deployment/pi_live_cascade/*` (one-channel anther model) | `pi/*` (two-channel) | Pi now finds stigmas too, with the evaluated thresholds |
-| `heatmap_tools.py`, `train_heatmap.py`, `train_heatmap_resumable.py`, `validate_cascade.py`, `cascade_points.py`, `cascade_preview.py`, `preview_heatmap.py` | removed | Old one-channel (anther-only) model; superseded. Still in git history at commit `6f31327`. |
-| `depth_test.py`, `yolo_to_ncnn.py` | removed / folded into `pi/export_models.py --ncnn` | Experiments |
-| weights and `example.jpg` inside git | removed; `.gitignore` keeps photos, `runs/`, weights out | Repo stays small |
-
-One behaviour fix on the Pi: the old runtime called YOLO with `rect=False`,
-which shifts boxes slightly compared with evaluation. It now uses the same
-settings as `evaluate_cascade.py`, so the Pi produces the same tips as the
-scored pipeline (checked on a validation photo).
+Earlier versions of stage 2 found anther tips only. That code lived in a
+`scripts/` folder and is still in git history at commit `6f31327`. The current
+layout replaced it with one shared package (`lilycascade/`) used by training,
+evaluation and the Pi, and stage 2 now finds stigma tips too.
 
 ---
 
-## 9. Moving your Mac folder onto this layout
-
-Your current folder has lots of untracked files, so the cleanest switch is a
-fresh clone with your data moved across (nothing is deleted):
-
-```sh
-cd ~/SeniorDesign
-mv LilyCascade LilyCascade_old
-git clone -b claude/project-thread-bynmam https://github.com/epinon495/LilyCascade.git LilyCascade
-mv LilyCascade_old/runs LilyCascade_old/models LilyCascade_old/.venv LilyCascade/
-mv LilyCascade_old/datasets/lily_v1 LilyCascade_old/datasets/anther_crops_v1 \
-   LilyCascade_old/datasets/tip_crops_v2 LilyCascade/datasets/
-cd LilyCascade && source .venv/bin/activate
-python -m unittest discover -s tests && python evaluate/evaluate_cascade.py
-```
-
-The venv keeps working because its path is unchanged. Once the last command
-prints the same numbers as before, `LilyCascade_old` can be deleted.
-
----
-
-## 10. Glossary
+## 9. Glossary
 
 - **Cascade**: two models in a row; the second only looks where the first pointed.
 - **Crop / letterbox**: cutting out a box and padding it to a square without stretching.
