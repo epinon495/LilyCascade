@@ -4,7 +4,11 @@ Computer vision for the UA-Bee pollinator drone: find lilies, then find the
 anther and stigma tips on each lily, fast enough to run on a Raspberry Pi 5
 with an Arducam.
 
-<!-- Demo GIF or annotated frame goes here, stored in docs/images/. -->
+![Left: a photo with a box around one lily. Right: that lily up close with its anther and stigma tips marked.](docs/images/cascade_example.jpg)
+
+*Output of the default models on a validation photo. Left: stage 1 boxes a lily
+(the preview draws only the most confident one). Right: stage 2 marks anther
+tips (yellow) and the stigma tip (blue).*
 
 ```
 camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each lily to 256x256
@@ -23,7 +27,7 @@ camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each
 | Tip detection, default model (`tips_w16_256_calibrated_v1`) | anther P 0.58 / R 0.47 / F1 0.52; stigma P 0.60 / R 0.51 / F1 0.55 | held-out test, full cascade | same run |
 | Tip detection, sweep winner (`e05_sigma3`, not yet the default) | anther P 0.67 / R 0.54 / F1 0.60; stigma P 0.90 / R 0.51 / F1 0.65 | held-out test, full cascade | same run |
 | Tip detection, default model | anther P 0.74 / R 0.51 / F1 0.60; stigma P 0.90 / R 0.59 / F1 0.71 | validation, full cascade | `evaluate/evaluate_cascade.py`, 2026-12-06 |
-| Frame rate on the Pi 5, before the speed-up | about 15 FPS with stage 1 only, 4 to 6 FPS when stage 2 runs | live camera, 1296 x 972 | `pi/live_cascade.py`; see [pi/README.md](pi/README.md#making-it-faster-pi-timing-test) |
+| Frame rate on the Pi 5 | **10.4 FPS** with a lily in view, up from 4.8 before the speed-up | live camera, 1296 x 972, capped at 15 FPS | `pi/live_cascade.py`, 2026-12-06; settings in [pi/README.md](pi/README.md#making-it-faster-pi-timing-test) |
 
 - **Held-out test:** 24 photos from scenes never used for training or tuning
   (53 lilies, 105 anther tips, 35 stigma tips). **Validation:** 21 photos, also
@@ -34,9 +38,24 @@ camera frame ──► Stage 1: YOLO26n ──► lily boxes ──► crop each
 - **Main weakness:** stage 1 misses lilies in new scenes, which limits the whole
   cascade. With hand-drawn lily boxes instead, `e05_sigma3` reaches F1 0.68 on
   anthers and 0.74 on stigmas (`--crop-mode labelled`, same test photos).
+- **Frame rate** was measured with the default tip model in int8 ONNX, run on
+  every 3rd frame, and stage 1 in NCNN on every frame. `e05_sigma3` has the same
+  network size but has not been timed on the Pi.
 - The scripts write these scores to `runs/`, which is not in git.
 - `e05_sigma3` is one training run (seed 42). The mean F1 over three seeds is
   0.59 on anthers and 0.60 on stigmas.
+
+## Who did what
+
+- **Everett Pinon** chose the two-stage design, curated and hand-labeled the
+  images in CVAT, trained and tuned the YOLO models, directed the experiments
+  and deployed the system to the Pi.
+- **A teammate** did the early model research and trade studies and took about
+  450 flower photos.
+- **AI coding agents** wrote much of the code under Everett's direction. Codex
+  wrote the original training, evaluation and Pi scripts. Claude reorganized the
+  code and wrote the experiment sweep, shared scoring, clustering, Pi speed-up
+  and docs.
 
 ## Folders
 
